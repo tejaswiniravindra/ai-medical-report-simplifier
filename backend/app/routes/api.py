@@ -280,6 +280,17 @@ def upload_sample():
         return jsonify({"error": f"Could not load sample report: {exc}"}), 500
 
 
+def _authorize_report(rep: Optional[Report], current_user_id: Optional[str]):
+    if not rep:
+        return jsonify({"error": "Report not found."}), 404
+    if rep.user_id:
+        if not current_user_id:
+            return jsonify({"error": "Authentication required to access this private report."}), 401
+        if rep.user_id != current_user_id:
+            return jsonify({"error": "Access denied: this report belongs to another user account."}), 403
+    return None
+
+
 @api_bp.route("/analyze", methods=["POST"])
 def analyze():
     data = request.get_json(silent=True) or {}
@@ -288,12 +299,15 @@ def analyze():
         return jsonify({"error": "report_id is required."}), 400
     language = data.get("language", "en")
     use_ai = bool(data.get("use_ai", True))
+    user = get_current_user_from_request()
+    uid = user.id if user else None
 
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
         if "save_history" in data:
             rep.is_saved = bool(data["save_history"])
         rep.status = "processing"
@@ -310,11 +324,14 @@ def analyze():
 
 @api_bp.route("/status/<report_id>", methods=["GET"])
 def status(report_id: str):
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
         return jsonify(
             {
                 "report_id": rep.id,
@@ -332,17 +349,30 @@ def status(report_id: str):
 
 @api_bp.route("/cancel/<report_id>", methods=["POST"])
 def cancel(report_id: str):
+    user = get_current_user_from_request()
+    uid = user.id if user else None
+    db = SessionLocal()
+    try:
+        rep = db.query(Report).filter(Report.id == report_id).first()
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
+    finally:
+        db.close()
     request_cancel(report_id)
     return jsonify({"report_id": report_id, "status": "cancelling"})
 
 
 @api_bp.route("/report/<report_id>", methods=["GET"])
 def get_report(report_id: str):
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
         raw_data = json.loads(rep.raw_text_json) if rep.raw_text_json else {"pages": [], "warnings": []}
         sections = json.loads(rep.extracted_sections_json) if rep.extracted_sections_json else {}
         urgent = json.loads(rep.urgent_notices_json) if rep.urgent_notices_json else []
@@ -399,10 +429,15 @@ def get_report(report_id: str):
 
 @api_bp.route("/report/<report_id>/page/<int:page_num>", methods=["GET"])
 def get_report_page_image(report_id: str, page_num: int):
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep or not rep.pages_dir:
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
+        if not rep.pages_dir:
             return jsonify({"error": "Page not found."}), 404
         img_path = Path(rep.pages_dir) / f"page_{page_num}.png"
         if not img_path.exists():
@@ -414,11 +449,14 @@ def get_report_page_image(report_id: str, page_num: int):
 
 @api_bp.route("/results/<report_id>", methods=["GET"])
 def get_results(report_id: str):
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
         results = [_serialize_result(r) for r in rep.test_results]
         counts = {
             "total": len(results),
@@ -442,11 +480,14 @@ def apply_corrections(report_id: str):
     if not isinstance(corrections, list):
         return jsonify({"error": "corrections must be a list."}), 400
 
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
 
         results_map = {r.id: r for r in rep.test_results}
         for corr in corrections:
@@ -515,11 +556,14 @@ def get_summary(report_id: str):
         lang = "en"
 
     settings = get_settings()
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
         base_summary = json.loads(rep.summary_json) if rep.summary_json else {}
         translations = json.loads(rep.translations_json) if rep.translations_json else {}
 
@@ -557,11 +601,14 @@ def translate_endpoint():
     allow_ext = bool(settings.get("allow_external_translation", False))
 
     if report_id:
+        user = get_current_user_from_request()
+        uid = user.id if user else None
         db = SessionLocal()
         try:
             rep = db.query(Report).filter(Report.id == report_id).first()
-            if not rep:
-                return jsonify({"error": "Report not found."}), 404
+            auth_err = _authorize_report(rep, uid)
+            if auth_err:
+                return auth_err
             base_summary = json.loads(rep.summary_json) if rep.summary_json else {}
             serialized_results = [_serialize_result(r) for r in rep.test_results]
             serialized_terms = [_serialize_term(t) for t in rep.term_explanations]
@@ -639,11 +686,17 @@ def generate_report_audio_explanation(report_id: str):
                 if (Config.OUTPUT_DIR / "audio" / fname).exists():
                     return jsonify(cached)
 
+            user = get_current_user_from_request()
+            uid = user.id if user else None
             db = SessionLocal()
             try:
                 rep = db.query(Report).filter(Report.id == report_id).first()
-                if not rep:
-                    return jsonify({"audio_available": False, "error": "Report not found."}), 404
+                auth_err = _authorize_report(rep, uid)
+                if auth_err:
+                    resp, code = auth_err
+                    err_data = resp.get_json() or {"error": "Access denied."}
+                    err_data["audio_available"] = False
+                    return jsonify(err_data), code
                 if rep.status != "completed":
                     return jsonify(
                         {
@@ -788,11 +841,14 @@ def ask_report():
         return jsonify({"error": "report_id is required."}), 400
 
     settings = get_settings()
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
         raw_data = json.loads(rep.raw_text_json) if rep.raw_text_json else {"pages": []}
         summary = json.loads(rep.summary_json) if rep.summary_json else {}
         comprehensive = json.loads(rep.comprehensive_analysis_json) if rep.comprehensive_analysis_json else None
@@ -843,11 +899,17 @@ def compare_reports():
     if not isinstance(report_ids, list) or len(report_ids) < 2:
         return jsonify({"error": "Select at least two reports to compare."}), 400
 
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         reports = db.query(Report).filter(Report.id.in_(report_ids)).all()
         if len(reports) < 2:
             return jsonify({"error": "One or more selected reports were not found."}), 404
+        for rep in reports:
+            auth_err = _authorize_report(rep, uid)
+            if auth_err:
+                return auth_err
 
         reports_sorted = sorted(reports, key=lambda r: r.report_date or r.created_at.isoformat())
         by_test: Dict[str, List[Dict[str, Any]]] = {}
@@ -930,10 +992,15 @@ def dictionary():
 
 @api_bp.route("/history", methods=["GET", "DELETE"])
 def history():
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         if request.method == "DELETE":
-            all_reps = db.query(Report).all()
+            if uid:
+                all_reps = db.query(Report).filter(Report.user_id == uid).all()
+            else:
+                all_reps = db.query(Report).filter(Report.user_id.is_(None), Report.is_sample.is_(False)).all()
             for rep in all_reps:
                 if rep.storage_path:
                     shutil.rmtree(Path(rep.storage_path).parent, ignore_errors=True)
@@ -944,7 +1011,18 @@ def history():
         q = (request.args.get("q") or "").strip().lower()
         include_session = request.args.get("include_session", "true").lower() == "true"
         include_samples = request.args.get("include_samples", "true").lower() == "true"
-        rows = db.query(Report).order_by(Report.created_at.desc()).all()
+        query = db.query(Report)
+        if uid:
+            if include_samples:
+                query = query.filter((Report.user_id == uid) | (Report.is_sample.is_(True)))
+            else:
+                query = query.filter(Report.user_id == uid)
+        else:
+            if include_samples:
+                query = query.filter((Report.user_id.is_(None)) | (Report.is_sample.is_(True)))
+            else:
+                query = query.filter(Report.user_id.is_(None))
+        rows = query.order_by(Report.created_at.desc()).all()
         items = []
         user_rows = [r for r in rows if not r.is_sample]
         for rep in rows:
@@ -987,11 +1065,14 @@ def history():
 
 @api_bp.route("/history/<report_id>", methods=["PATCH", "DELETE"])
 def history_item(report_id: str):
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
 
         if request.method == "DELETE":
             if rep.storage_path:
@@ -1022,11 +1103,14 @@ def download_report(report_id: str):
         lang = "en"
 
     settings = get_settings()
+    user = get_current_user_from_request()
+    uid = user.id if user else None
     db = SessionLocal()
     try:
         rep = db.query(Report).filter(Report.id == report_id).first()
-        if not rep:
-            return jsonify({"error": "Report not found."}), 404
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
 
         results = [_serialize_result(r) for r in rep.test_results]
         terms = [_serialize_term(t) for t in rep.term_explanations]

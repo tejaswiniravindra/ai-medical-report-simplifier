@@ -667,30 +667,33 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
 
           {/* Download / Export Actions */}
           <div className="pt-2 flex flex-wrap items-center gap-2.5 border-t border-slate-200 dark:border-white/10">
-            <a
-              href={api.downloadUrl(activeReport.id, 'pdf', 'en')}
+            <button
+              type="button"
+              onClick={() => api.downloadFile(activeReport.id, 'pdf', 'en', activeReport.display_name).catch(() => {})}
               className="px-4 py-2 rounded-xl bg-[#0066FF] text-white text-xs font-semibold flex items-center gap-1.5 hover:brightness-110 transition"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download PDF (English)</span>
-            </a>
+            </button>
 
             {hasTabularDownloads && (
               <>
-                <a
-                  href={api.downloadUrl(activeReport.id, 'csv', 'en')}
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile(activeReport.id, 'csv', 'en', activeReport.display_name).catch(() => {})}
                   className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-white/20 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-white/5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export CSV</span>
-                </a>
-                <a
-                  href={api.downloadUrl(activeReport.id, 'xlsx', 'en')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile(activeReport.id, 'xlsx', 'en', activeReport.display_name).catch(() => {})}
                   className="px-3.5 py-2 rounded-xl border border-emerald-300 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-900/20"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export Excel (.xlsx)</span>
-                </a>
+                </button>
               </>
             )}
 

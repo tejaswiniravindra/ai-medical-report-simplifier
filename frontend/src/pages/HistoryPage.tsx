@@ -143,13 +143,14 @@ export const HistoryModule: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                 </button>
-                <a
-                  href={api.downloadUrl(rep.id, 'pdf', language)}
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile(rep.id, 'pdf', language, rep.display_name).catch(() => {})}
                   className="p-2 rounded-lg border border-slate-200 dark:border-white/15"
                   title="Download PDF"
                 >
                   <Download className="w-3.5 h-3.5" />
-                </a>
+                </button>
                 <button
                   onClick={() => handleDelete(rep.id)}
                   className="p-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"

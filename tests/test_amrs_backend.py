@@ -224,3 +224,59 @@ def test_auth_register_login_profile_logout(client):
     # Cleanup first session token
     client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
 
+
+def test_multi_user_private_report_isolation(client):
+    import io
+    import uuid
+    import pymupdf
+
+    ua = f"usera_{uuid.uuid4().hex[:6]}"
+    ub = f"userb_{uuid.uuid4().hex[:6]}"
+
+    ra = client.post(
+        "/api/auth/register",
+        json={"full_name": "User Alpha", "username": ua, "email": f"{ua}@example.com", "password": "passwordA1"},
+    )
+    assert ra.status_code == 201
+    tok_a = ra.get_json()["token"]
+    ha = {"Authorization": f"Bearer {tok_a}"}
+
+    rb = client.post(
+        "/api/auth/register",
+        json={"full_name": "User Beta", "username": ub, "email": f"{ub}@example.com", "password": "passwordB1"},
+    )
+    assert rb.status_code == 201
+    tok_b = rb.get_json()["token"]
+    hb = {"Authorization": f"Bearer {tok_b}"}
+
+    doc = pymupdf.open()
+    pg = doc.new_page()
+    pg.insert_text((50, 60), "Haemoglobin 11.2 g/dL LOW 13.0 - 17.0", fontsize=11)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    up = client.post(
+        "/api/upload",
+        data={"file": (io.BytesIO(pdf_bytes), "private_a.pdf"), "language": "en", "save_history": "true"},
+        headers=ha,
+        content_type="multipart/form-data",
+    )
+    assert up.status_code == 201
+    rid = up.get_json()["report_id"]
+
+    # Owner can view & download; anonymous gets 401; User B gets 403 and does not see it in history
+    assert client.get(f"/api/report/{rid}", headers=ha).status_code == 200
+    assert client.get(f"/api/report/{rid}").status_code == 401
+    assert client.get(f"/api/report/{rid}", headers=hb).status_code == 403
+    assert client.get(f"/api/download/{rid}?format=pdf&lang=en", headers=hb).status_code == 403
+    assert client.delete(f"/api/history/{rid}", headers=hb).status_code == 403
+
+    hist_b = client.get("/api/history?include_samples=false", headers=hb).get_json()["reports"]
+    assert all(r["id"] != rid for r in hist_b)
+
+    # Owner cleans up
+    assert client.delete(f"/api/history/{rid}", headers=ha).status_code == 200
+    client.post("/api/auth/logout", headers=ha)
+    client.post("/api/auth/logout", headers=hb)
+
+

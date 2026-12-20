@@ -45,6 +45,34 @@ export const SplitReportReader: React.FC<SplitReportReaderProps> = ({
     return activeReport.pages.find((p) => p.page_number === currentPage) || activeReport.pages[0] || null;
   }, [activeReport, currentPage]);
 
+  const [pageBlobUrl, setPageBlobUrl] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    let created: string | null = null;
+    if (!pageObj?.image_url) {
+      setPageBlobUrl(null);
+      return;
+    }
+    api
+      .fetchBlobUrl(pageObj.image_url)
+      .then((u) => {
+        if (!active) {
+          URL.revokeObjectURL(u);
+          return;
+        }
+        created = u;
+        setPageBlobUrl(u);
+      })
+      .catch(() => {
+        if (active) setPageBlobUrl(null);
+      });
+    return () => {
+      active = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [pageObj?.image_url]);
+
   if (!activeReport || !activeSummary) {
     return (
       <div className="p-8 text-center text-sm text-[#627D98]">
@@ -166,13 +194,13 @@ export const SplitReportReader: React.FC<SplitReportReaderProps> = ({
             </span>
           </div>
           <div className="p-4 overflow-auto max-h-[650px] bg-slate-100 dark:bg-[#031525]">
-            {pageObj && pageObj.image_url ? (
+            {pageObj && pageBlobUrl ? (
               <div
                 className="relative mx-auto shadow-lg bg-white origin-top-left"
                 style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}
               >
                 <img
-                  src={resolveBackendUrl(pageObj.image_url)}
+                  src={pageBlobUrl}
                   alt={`Report Page ${currentPage}`}
                   className="w-full h-auto block select-none"
                 />

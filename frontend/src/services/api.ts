@@ -238,9 +238,17 @@ async function handleJson<T>(res: Response): Promise<T> {
   return data as T;
 }
 
+function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = {
+    ...getAuthHeaders(),
+    ...(init.headers ? (init.headers as Record<string, string>) : {}),
+  };
+  return fetch(url, { ...init, headers });
+}
+
 export const api = {
-  health: () => fetch(`${BASE}/health`).then(handleJson<any>),
-  samples: () => fetch(`${BASE}/samples`).then(handleJson<{ samples: any[] }>),
+  health: () => authFetch(`${BASE}/health`).then(handleJson<any>),
+  samples: () => authFetch(`${BASE}/samples`).then(handleJson<{ samples: any[] }>),
   uploadFile: (
     file: File,
     opts: {
@@ -281,59 +289,59 @@ export const api = {
       xhr.send(fd);
     }),
   uploadSample: (filename: string, language: string, saveHistory = false) =>
-    fetch(`${BASE}/upload-sample`, {
+    authFetch(`${BASE}/upload-sample`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename, language, save_history: saveHistory }),
     }).then(handleJson<any>),
   analyze: (reportId: string, language: string, saveHistory?: boolean) =>
-    fetch(`${BASE}/analyze`, {
+    authFetch(`${BASE}/analyze`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ report_id: reportId, language, save_history: saveHistory }),
     }).then(handleJson<any>),
-  status: (reportId: string) => fetch(`${BASE}/status/${reportId}`).then(handleJson<any>),
-  cancel: (reportId: string) => fetch(`${BASE}/cancel/${reportId}`, { method: 'POST' }).then(handleJson<any>),
-  getReport: (reportId: string) => fetch(`${BASE}/report/${reportId}`).then(handleJson<ReportDetail>),
-  getResults: (reportId: string) => fetch(`${BASE}/results/${reportId}`).then(handleJson<any>),
+  status: (reportId: string) => authFetch(`${BASE}/status/${reportId}`).then(handleJson<any>),
+  cancel: (reportId: string) => authFetch(`${BASE}/cancel/${reportId}`, { method: 'POST' }).then(handleJson<any>),
+  getReport: (reportId: string) => authFetch(`${BASE}/report/${reportId}`).then(handleJson<ReportDetail>),
+  getResults: (reportId: string) => authFetch(`${BASE}/results/${reportId}`).then(handleJson<any>),
   getSummary: (reportId: string, lang: string) =>
-    fetch(`${BASE}/summary/${reportId}?lang=${encodeURIComponent(lang)}`).then(handleJson<ReportSummary>),
+    authFetch(`${BASE}/summary/${reportId}?lang=${encodeURIComponent(lang)}`).then(handleJson<ReportSummary>),
   translateReport: (reportId: string, targetLang: string) =>
-    fetch(`${BASE}/translate`, {
+    authFetch(`${BASE}/translate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ report_id: reportId, target_lang: targetLang }),
     }).then(handleJson<ReportSummary>),
   applyCorrections: (reportId: string, corrections: any[]) =>
-    fetch(`${BASE}/corrections/${reportId}`, {
+    authFetch(`${BASE}/corrections/${reportId}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ corrections }),
     }).then(handleJson<any>),
-  voiceStatus: () => fetch(`${BASE}/voice/status`).then(handleJson<any>),
+  voiceStatus: () => authFetch(`${BASE}/voice/status`).then(handleJson<any>),
   generateAudioExplanation: (
     reportId: string,
     opts: { lang: string; rate?: number; volume?: number; voice_id?: string }
   ) =>
-    fetch(`${BASE}/report/${reportId}/audio-explanation`, {
+    authFetch(`${BASE}/report/${reportId}/audio-explanation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(opts),
     }).then(handleJson<any>),
   synthesizeVoice: (text: string, lang: string, rate = 1.0, volume = 1.0, voiceId?: string) =>
-    fetch(`${BASE}/voice`, {
+    authFetch(`${BASE}/voice`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, lang, rate, volume, voice_id: voiceId }),
     }).then(handleJson<any>),
   askReport: (reportId: string, question: string, lang: string) =>
-    fetch(`${BASE}/ask`, {
+    authFetch(`${BASE}/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ report_id: reportId, question, lang }),
     }).then(handleJson<{ answer: string; pages: number[]; mode: string; disclaimer: string }>),
   compareReports: (reportIds: string[]) =>
-    fetch(`${BASE}/compare`, {
+    authFetch(`${BASE}/compare`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ report_ids: reportIds }),
@@ -344,30 +352,60 @@ export const api = {
     if (params.category) sp.set('category', params.category);
     if (params.letter) sp.set('letter', params.letter);
     if (params.lang) sp.set('lang', params.lang);
-    return fetch(`${BASE}/dictionary?${sp.toString()}`).then(handleJson<any>);
+    return authFetch(`${BASE}/dictionary?${sp.toString()}`).then(handleJson<any>);
   },
   getHistory: (q = '', includeSession = true, includeSamples = false) =>
-    fetch(
+    authFetch(
       `${BASE}/history?q=${encodeURIComponent(q)}&include_session=${includeSession}&include_samples=${includeSamples}`
     ).then(handleJson<{ reports: any[]; stats?: DashboardStats }>),
   updateHistoryItem: (id: string, payload: { display_name?: string; is_saved?: boolean }) =>
-    fetch(`${BASE}/history/${id}`, {
+    authFetch(`${BASE}/history/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }).then(handleJson<any>),
   deleteHistoryItem: (id: string) =>
-    fetch(`${BASE}/history/${id}`, { method: 'DELETE' }).then(handleJson<any>),
-  clearHistory: () => fetch(`${BASE}/history`, { method: 'DELETE' }).then(handleJson<any>),
-  getSettings: () => fetch(`${BASE}/settings`).then(handleJson<AppSettings>),
+    authFetch(`${BASE}/history/${id}`, { method: 'DELETE' }).then(handleJson<any>),
+  clearHistory: () => authFetch(`${BASE}/history`, { method: 'DELETE' }).then(handleJson<any>),
+  getSettings: () => authFetch(`${BASE}/settings`).then(handleJson<AppSettings>),
   updateSettings: (updates: Partial<AppSettings>) =>
-    fetch(`${BASE}/settings`, {
+    authFetch(`${BASE}/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),
     }).then(handleJson<AppSettings>),
   downloadUrl: (reportId: string, format: 'pdf' | 'csv' | 'xlsx', lang: string, inline = false) =>
     `${BASE}/download/${reportId}?format=${format}&lang=${lang}&inline=${inline}`,
+  fetchBlobUrl: async (url: string): Promise<string> => {
+    const res = await authFetch(resolveBackendUrl(url));
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+  downloadFile: async (
+    reportId: string,
+    format: 'pdf' | 'csv' | 'xlsx',
+    lang: string,
+    fallbackName = 'AMRS_report'
+  ): Promise<void> => {
+    const res = await authFetch(`${BASE}/download/${reportId}?format=${format}&lang=${lang}`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Download failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const match = cd.match(/filename\*?=(?:UTF-8'')?\"?([^";]+)\"?/i);
+    const filename = match?.[1] || `${fallbackName}.${format}`;
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+  },
   register: (payload: {
     full_name: string;
     username: string;
