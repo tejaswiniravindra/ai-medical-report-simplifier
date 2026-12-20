@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: amrs-medical-report-simplifier
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: SERVE_FRONTEND_DIST
+        value: "true"
+      - key: ALLOW_VERCEL_PREVIEWS
+        value: "true"
+      - key: ALLOW_EXTERNAL_TRANSLATION
+        value: "true"
+      - key: ALLOW_EXTERNAL_VOICE
+        value: "true"
+      - key: OLLAMA_ENABLED
+        value: "false"
+      - key: AI_PROVIDER
+        value: auto
+      - key: MAX_UPLOAD_MB
+        value: "20"
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: amrs-postgres
+          property: connectionString
+
+databases:
+  - name: amrs-postgres
+    plan: free
+    region: singapore
+

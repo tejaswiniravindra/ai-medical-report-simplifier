@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AmrsLogo } from './Navbar';
+import { api } from '../services/api';
 
 interface CinematicIntroProps {
   onComplete: () => void;
@@ -20,7 +21,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({ onComplete }) =>
         }
         if (!active) return;
         setProgress(55);
-        await fetch('/api/health').catch(() => {});
+        await api.health().catch(() => {});
         if (!active) return;
         setProgress(90);
         setLogoPhase(true);

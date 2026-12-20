@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { AUDIO_LANGUAGES, AudioLangCode } from '../languages/uiStrings';
 import { useApp } from '../hooks/AppContext';
-import { api } from '../services/api';
+import { api, resolveBackendUrl } from '../services/api';
 
 interface GeneratedAudioData {
   audio_available: boolean;
@@ -156,7 +156,7 @@ export const ListenToReportPlayer: React.FC<{ reportId: string; reportName: stri
       audioRef.current.pause();
       audioRef.current = null;
     }
-    const audio = new Audio(payload.audio_url);
+    const audio = new Audio(resolveBackendUrl(payload.audio_url));
     audioRef.current = audio;
 
     audio.onloadedmetadata = () => {

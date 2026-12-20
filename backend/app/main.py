@@ -1,4 +1,6 @@
-from flask import Flask, jsonify
+import os
+import re
+from flask import Flask, jsonify, send_from_directory
 from flask_cors import CORS
 from backend.app.config import Config
 from backend.app.database.db import init_db
@@ -15,9 +17,18 @@ def create_app() -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = Config.MAX_CONTENT_LENGTH
 
+    cors_origins: list = list(Config.ALLOWED_ORIGINS)
+    if Config.ALLOW_VERCEL_PREVIEWS:
+        cors_origins.append(re.compile(r"^https://[a-zA-Z0-9-]+\.vercel\.app$"))
+
     CORS(
         app,
-        resources={r"/api/*": {"origins": Config.ALLOWED_ORIGINS}},
+        resources={
+            r"/api/*": {
+                "origins": cors_origins,
+                "expose_headers": ["Content-Disposition", "Content-Range", "Accept-Ranges"],
+            }
+        },
         supports_credentials=False,
     )
 
@@ -32,11 +43,28 @@ def create_app() -> Flask:
     def internal_error(_e):
         return jsonify({"error": "Unexpected server error while processing your request. Please retry."}), 500
 
+    # When deployed as a unified container (SERVE_FRONTEND_DIST=true), serve the React SPA
+    dist_dir = Config.FRONTEND_DIST_DIR
+    serve_dist = os.getenv("SERVE_FRONTEND_DIST", "false").lower() == "true"
+    if serve_dist and dist_dir.exists() and (dist_dir / "index.html").exists():
+
+        @app.route("/", defaults={"path": ""})
+        @app.route("/<path:path>")
+        def serve_spa(path: str):
+            if path.startswith("api/"):
+                return jsonify({"error": "API route not found."}), 404
+            candidate = (dist_dir / path).resolve()
+            if path and str(candidate).startswith(str(dist_dir.resolve())) and candidate.is_file():
+                return send_from_directory(dist_dir, path)
+            return send_from_directory(dist_dir, "index.html")
+
     return app
 
 
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
+    host = os.getenv("FLASK_HOST", "0.0.0.0" if os.getenv("PORT") else "127.0.0.1")
+    port = int(os.getenv("PORT", os.getenv("FLASK_PORT", "5000")))
+    app.run(host=host, port=port, debug=False, threaded=True)
 

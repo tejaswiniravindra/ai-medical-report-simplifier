@@ -6,27 +6,50 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
+def _normalize_db_url(raw: str) -> str:
+    url = (raw or "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg2://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://") and "+psycopg2" not in url:
+        url = "postgresql+psycopg2://" + url[len("postgresql://") :]
+    return url
+
+
+def _build_allowed_origins() -> list[str]:
+    origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ]
+    frontend_origin = os.getenv("FRONTEND_ORIGIN", "").strip().rstrip("/")
+    if frontend_origin and frontend_origin not in origins:
+        origins.append(frontend_origin)
+    extra = os.getenv("ALLOWED_ORIGINS", "")
+    for item in extra.split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned not in origins:
+            origins.append(cleaned)
+    return origins
+
+
 class Config:
     BASE_DIR = BASE_DIR
     BACKEND_DIR = BASE_DIR / "backend"
-    STORAGE_DIR = BACKEND_DIR / "storage"
+    FRONTEND_DIST_DIR = BASE_DIR / "frontend" / "dist"
+    STORAGE_DIR = Path(os.getenv("AMRS_STORAGE_DIR", str(BACKEND_DIR / "storage")))
     UPLOAD_DIR = STORAGE_DIR / "uploads"
     OUTPUT_DIR = STORAGE_DIR / "outputs"
     TEMP_DIR = STORAGE_DIR / "temp"
     TESSDATA_DIR = BACKEND_DIR / "tessdata"
     FONTS_DIR = BACKEND_DIR / "app" / "report_generator" / "fonts"
     SAMPLE_REPORTS_DIR = BASE_DIR / "sample_reports"
-    DB_PATH = BACKEND_DIR / "instance" / "amrs.db"
+    DB_PATH = Path(os.getenv("AMRS_DB_PATH", str(BACKEND_DIR / "instance" / "amrs.db")))
+    DATABASE_URL = _normalize_db_url(os.getenv("DATABASE_URL", ""))
 
     FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
-    ALLOWED_ORIGINS = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ]
-    if FRONTEND_ORIGIN not in ALLOWED_ORIGINS:
-        ALLOWED_ORIGINS.append(FRONTEND_ORIGIN)
+    ALLOWED_ORIGINS = _build_allowed_origins()
+    ALLOW_VERCEL_PREVIEWS = os.getenv("ALLOW_VERCEL_PREVIEWS", "true").lower() == "true"
 
     MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "20"))
     MAX_CONTENT_LENGTH = MAX_UPLOAD_MB * 1024 * 1024

@@ -216,7 +216,14 @@ export interface DashboardStats {
   latest_report_id: string | null;
 }
 
-const BASE = '/api';
+export const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN || '').replace(/\/+$/, '');
+const BASE = `${API_ORIGIN}/api`;
+
+export function resolveBackendUrl(path?: string | null): string {
+  if (!path) return '';
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${API_ORIGIN}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 export function getAuthHeaders(): Record<string, string> {
   const token = localStorage.getItem('amrs_auth_token');

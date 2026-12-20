@@ -14,7 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../hooks/AppContext';
-import { api } from '../services/api';
+import { api, resolveBackendUrl } from '../services/api';
 import { AudioLangCode } from '../languages/uiStrings';
 
 const LANG_TO_LOCALE: Record<AudioLangCode, string> = {
@@ -231,7 +231,7 @@ export const VoiceAssistant: React.FC<{
           selectedVoiceId.startsWith('browser:') ? undefined : selectedVoiceId
         );
         if (res.audio_available && res.audio_url) {
-          const audio = new Audio(res.audio_url);
+          const audio = new Audio(resolveBackendUrl(res.audio_url));
           audio.volume = volume;
           audioRef.current = audio;
 

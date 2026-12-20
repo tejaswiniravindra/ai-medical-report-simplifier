@@ -153,9 +153,11 @@ def health():
     tts = get_system_tts_voices()
 
     db_ok = False
+    db_dialect = "database"
     try:
         db = SessionLocal()
         db.query(Report).count()
+        db_dialect = getattr(getattr(db.get_bind(), "dialect", None), "name", "database")
         db_ok = True
         db.close()
     except Exception:
@@ -164,7 +166,7 @@ def health():
     return jsonify(
         {
             "status": "ok",
-            "database": "sqlite_connected" if db_ok else "error",
+            "database": f"{db_dialect}_connected" if db_ok else "error",
             "tesseract": tess,
             "ollama": ollama,
             "ai_provider": get_ai_provider_status(settings),

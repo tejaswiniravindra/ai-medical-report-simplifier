@@ -13,7 +13,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useApp } from '../hooks/AppContext';
-import { api, LabResult } from '../services/api';
+import { api, LabResult, resolveBackendUrl } from '../services/api';
 
 interface SplitReportReaderProps {
   initialPage?: number;
@@ -172,7 +172,7 @@ export const SplitReportReader: React.FC<SplitReportReaderProps> = ({
                 style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}
               >
                 <img
-                  src={pageObj.image_url}
+                  src={resolveBackendUrl(pageObj.image_url)}
                   alt={`Report Page ${currentPage}`}
                   className="w-full h-auto block select-none"
                 />
