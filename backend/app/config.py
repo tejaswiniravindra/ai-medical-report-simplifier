@@ -33,19 +33,29 @@ def _build_allowed_origins() -> list[str]:
     return origins
 
 
+_IS_VERCEL = bool(os.getenv("VERCEL"))
+
+
 class Config:
     BASE_DIR = BASE_DIR
     BACKEND_DIR = BASE_DIR / "backend"
     FRONTEND_DIST_DIR = BASE_DIR / "frontend" / "dist"
-    STORAGE_DIR = Path(os.getenv("AMRS_STORAGE_DIR", str(BACKEND_DIR / "storage")))
+    STORAGE_DIR = Path(
+        os.getenv("AMRS_STORAGE_DIR", "/tmp/amrs_storage" if _IS_VERCEL else str(BACKEND_DIR / "storage"))
+    )
     UPLOAD_DIR = STORAGE_DIR / "uploads"
     OUTPUT_DIR = STORAGE_DIR / "outputs"
     TEMP_DIR = STORAGE_DIR / "temp"
     TESSDATA_DIR = BACKEND_DIR / "tessdata"
     FONTS_DIR = BACKEND_DIR / "app" / "report_generator" / "fonts"
-    SAMPLE_REPORTS_DIR = BASE_DIR / "sample_reports"
-    DB_PATH = Path(os.getenv("AMRS_DB_PATH", str(BACKEND_DIR / "instance" / "amrs.db")))
+    SAMPLE_REPORTS_DIR = Path(
+        os.getenv("AMRS_SAMPLES_DIR", "/tmp/amrs_samples" if _IS_VERCEL else str(BASE_DIR / "sample_reports"))
+    )
+    DB_PATH = Path(
+        os.getenv("AMRS_DB_PATH", "/tmp/amrs.db" if _IS_VERCEL else str(BACKEND_DIR / "instance" / "amrs.db"))
+    )
     DATABASE_URL = _normalize_db_url(os.getenv("DATABASE_URL", ""))
+    SYNC_ANALYSIS = os.getenv("SYNC_ANALYSIS", "true" if _IS_VERCEL else "false").lower() == "true"
 
     FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
     ALLOWED_ORIGINS = _build_allowed_origins()

@@ -5,7 +5,7 @@ from typing import Dict, Any, Set
 
 from backend.app.config import Config
 from backend.app.database.db import SessionLocal
-from backend.app.models.entities import Report, TestResult, TermExplanation
+from backend.app.models.entities import Report, TestResult, TermExplanation, StoredAsset
 from backend.app.ocr.extractor import extract_document_pages
 from backend.app.nlp.parser import (
     extract_report_date,
@@ -67,6 +67,12 @@ def run_analysis_pipeline(report_id: str, language: str = "en", use_ai: bool = T
         orig_name = rep.display_name
         pages_dir = Path(rep.pages_dir)
         mask_info = rep.mask_patient_info
+        if not file_path.exists():
+            src_asset = db.query(StoredAsset).filter(StoredAsset.key == f"source:{report_id}").first()
+            if src_asset and src_asset.data:
+                file_path.parent.mkdir(parents=True, exist_ok=True)
+                file_path.write_bytes(src_asset.data)
+        pages_dir.mkdir(parents=True, exist_ok=True)
     finally:
         db.close()
 
@@ -285,6 +291,24 @@ def run_analysis_pipeline(report_id: str, language: str = "en", use_ai: bool = T
                     )
                 )
 
+            for p in pages:
+                if p.get("image_filename"):
+                    p_img = pages_dir / p["image_filename"]
+                    if p_img.exists():
+                        akey = f"page:{report_id}:{p['page_number']}"
+                        existing_a = db.query(StoredAsset).filter(StoredAsset.key == akey).first()
+                        if existing_a:
+                            existing_a.data = p_img.read_bytes()
+                        else:
+                            db.add(
+                                StoredAsset(
+                                    key=akey,
+                                    report_id=report_id,
+                                    mime_type="image/png",
+                                    data=p_img.read_bytes(),
+                                )
+                            )
+
             db.commit()
         finally:
             db.close()
@@ -308,6 +332,9 @@ def medical_is_present(text: str) -> bool:
 
 
 def start_analysis_async(report_id: str, language: str = "en", use_ai: bool = True) -> None:
+    if Config.SYNC_ANALYSIS:
+        run_analysis_pipeline(report_id, language, use_ai)
+        return
     t = threading.Thread(
         target=run_analysis_pipeline,
         args=(report_id, language, use_ai),

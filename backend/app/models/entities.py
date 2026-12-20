@@ -6,6 +6,7 @@ from sqlalchemy import (
     Float,
     Boolean,
     Text,
+    LargeBinary,
     DateTime,
     ForeignKey,
 )
@@ -150,5 +151,17 @@ class UserSession(Base):
     user_id = Column(
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class StoredAsset(Base):
+    __tablename__ = "stored_assets"
+
+    key = Column(String(255), primary_key=True)
+    report_id = Column(
+        String(64), ForeignKey("reports.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    mime_type = Column(String(64), nullable=False, default="application/octet-stream")
+    data = Column(LargeBinary, nullable=False)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 

@@ -1,3 +1,4 @@
+import os
 import re
 from pathlib import Path
 from typing import Dict, Any
@@ -16,8 +17,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "mask_patient_info": True,
     "ollama_enabled": Config.OLLAMA_ENABLED,
     "ollama_model": Config.OLLAMA_MODEL,
-    "allow_external_translation": False,
-    "allow_external_voice": False,
+    "allow_external_translation": os.getenv("ALLOW_EXTERNAL_TRANSLATION", "true").lower() == "true",
+    "allow_external_voice": os.getenv("ALLOW_EXTERNAL_VOICE", "true").lower() == "true",
     "speech_rate": 1.0,
     "speech_volume": 1.0,
 }

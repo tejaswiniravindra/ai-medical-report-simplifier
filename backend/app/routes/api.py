@@ -8,7 +8,7 @@ from typing import Dict, Any, List, Optional
 from flask import Blueprint, request, jsonify, send_file, Response
 from backend.app.config import Config
 from backend.app.database.db import SessionLocal
-from backend.app.models.entities import Report, TestResult, TermExplanation
+from backend.app.models.entities import Report, TestResult, TermExplanation, StoredAsset
 from backend.app.ocr.extractor import validate_uploaded_file, configure_tesseract, SUPPORTED_EXTENSIONS
 from backend.app.nlp.parser import classify_result, units_are_compatible
 from backend.app.ai_engine.pipeline import start_analysis_async, request_cancel
@@ -138,6 +138,14 @@ def _create_report_record(
             progress_percent=8,
         )
         db.add(rep)
+        db.add(
+            StoredAsset(
+                key=f"source:{report_id}",
+                report_id=report_id,
+                mime_type=mime_type or "application/octet-stream",
+                data=dest_path.read_bytes(),
+            )
+        )
         db.commit()
         db.refresh(rep)
         return rep
@@ -440,9 +448,12 @@ def get_report_page_image(report_id: str, page_num: int):
         if not rep.pages_dir:
             return jsonify({"error": "Page not found."}), 404
         img_path = Path(rep.pages_dir) / f"page_{page_num}.png"
-        if not img_path.exists():
-            return jsonify({"error": "Rendered page image not found."}), 404
-        return send_file(str(img_path), mimetype="image/png")
+        if img_path.exists():
+            return send_file(str(img_path), mimetype="image/png")
+        asset = db.query(StoredAsset).filter(StoredAsset.key == f"page:{report_id}:{page_num}").first()
+        if asset and asset.data:
+            return Response(asset.data, mimetype=asset.mime_type or "image/png")
+        return jsonify({"error": "Rendered page image not found."}), 404
     finally:
         db.close()
 
@@ -763,6 +774,29 @@ def generate_report_audio_explanation(report_id: str):
                     }
                 ), 502
 
+            audio_fname = (tts_res.get("filename") or "").strip()
+            if audio_fname:
+                ap = Config.OUTPUT_DIR / "audio" / sanitize_filename(audio_fname)
+                if ap.exists():
+                    db_asset = SessionLocal()
+                    try:
+                        akey = f"audio:{sanitize_filename(audio_fname)}"
+                        mime = "audio/mpeg" if audio_fname.lower().endswith(".mp3") else "audio/wav"
+                        if not db_asset.query(StoredAsset).filter(StoredAsset.key == akey).first():
+                            db_asset.add(
+                                StoredAsset(
+                                    key=akey,
+                                    report_id=report_id,
+                                    mime_type=mime,
+                                    data=ap.read_bytes(),
+                                )
+                            )
+                            db_asset.commit()
+                    except Exception:
+                        db_asset.rollback()
+                    finally:
+                        db_asset.close()
+
             payload = {
                 "audio_available": True,
                 "audio_lang": lang,
@@ -824,10 +858,17 @@ def voice_synthesize():
 def serve_voice_audio(filename: str):
     safe = sanitize_filename(filename)
     path = Config.OUTPUT_DIR / "audio" / safe
-    if not path.exists():
-        return jsonify({"error": "Audio file not found."}), 404
     mime = "audio/mpeg" if safe.lower().endswith(".mp3") else "audio/wav"
-    return send_file(str(path), mimetype=mime)
+    if path.exists():
+        return send_file(str(path), mimetype=mime)
+    db = SessionLocal()
+    try:
+        asset = db.query(StoredAsset).filter(StoredAsset.key == f"audio:{safe}").first()
+        if asset and asset.data:
+            return Response(asset.data, mimetype=asset.mime_type or mime)
+    finally:
+        db.close()
+    return jsonify({"error": "Audio file not found."}), 404
 
 
 @api_bp.route("/ask", methods=["POST"])

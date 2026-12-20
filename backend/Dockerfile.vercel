@@ -1,0 +1,37 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    FLASK_ENV=production \
+    VERCEL=1 \
+    SYNC_ANALYSIS=true \
+    ALLOW_VERCEL_PREVIEWS=true \
+    ALLOW_EXTERNAL_TRANSLATION=true \
+    ALLOW_EXTERNAL_VOICE=true \
+    OLLAMA_ENABLED=false \
+    AMRS_STORAGE_DIR=/tmp/amrs_storage \
+    AMRS_SAMPLES_DIR=/tmp/amrs_samples \
+    AMRS_DB_PATH=/tmp/amrs.db \
+    PYTHONPATH=/app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    tesseract-ocr-kan \
+    tesseract-ocr-hin \
+    libgl1 \
+    libglib2.0-0 \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY . /app/backend/
+RUN mkdir -p /tmp/amrs_storage/uploads /tmp/amrs_storage/outputs /tmp/amrs_storage/temp /tmp/amrs_samples
+
+EXPOSE 80
+CMD ["sh", "-c", "gunicorn --workers 1 --threads 4 --timeout 240 --bind 0.0.0.0:${PORT:-80} backend.app.main:app"]
+
