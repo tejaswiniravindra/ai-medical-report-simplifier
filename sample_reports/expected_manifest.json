@@ -1,0 +1,130 @@
+[
+  {
+    "filename": "CBC_Report.pdf",
+    "title": "Complete Blood Count (CBC) \u2014 Fictional Sample",
+    "category": "Complete Blood Count",
+    "language": "en",
+    "file_size": 928295,
+    "expected": {
+      "Haemoglobin": "10.8",
+      "Platelet Count": "125000",
+      "MCV": "76.5"
+    }
+  },
+  {
+    "filename": "Thyroid_Profile.pdf",
+    "title": "Thyroid Profile (TFT) \u2014 Fictional Sample",
+    "category": "Thyroid Profile",
+    "language": "en",
+    "file_size": 922380,
+    "expected": {
+      "TSH": "8.45",
+      "T4": "6.40"
+    }
+  },
+  {
+    "filename": "Liver_Function_Test.pdf",
+    "title": "Liver Function Test (LFT) \u2014 Fictional Sample",
+    "category": "Liver Function Test",
+    "language": "en",
+    "file_size": 926604,
+    "expected": {
+      "Total Bilirubin": "1.65",
+      "ALT (SGPT)": "78"
+    }
+  },
+  {
+    "filename": "Kidney_Function_Test.pdf",
+    "title": "Kidney Function Test (KFT) \u2014 Fictional Sample",
+    "category": "Kidney Function Test",
+    "language": "en",
+    "file_size": 924417,
+    "expected": {
+      "Creatinine": "1.62",
+      "Potassium": "5.8"
+    }
+  },
+  {
+    "filename": "Blood_Sugar_Report.pdf",
+    "title": "Blood Sugar & HbA1c Report \u2014 Fictional Sample",
+    "category": "Blood Sugar Report",
+    "language": "en",
+    "file_size": 921188,
+    "expected": {
+      "Fasting Blood Sugar": "156",
+      "HbA1c": "7.9"
+    }
+  },
+  {
+    "filename": "Lipid_Profile.pdf",
+    "title": "Lipid Profile \u2014 Fictional Sample",
+    "category": "Lipid Profile",
+    "language": "en",
+    "file_size": 922746,
+    "expected": {
+      "Total Cholesterol": "242",
+      "LDL Cholesterol": "158"
+    }
+  },
+  {
+    "filename": "Ultrasound_Written_Report.pdf",
+    "title": "Abdominal Ultrasound Written Report \u2014 Fictional Sample",
+    "category": "Ultrasound Written Report",
+    "language": "en",
+    "file_size": 927493,
+    "expected": {}
+  },
+  {
+    "filename": "MRI_Written_Report.pdf",
+    "title": "MRI Brain & Spine Written Report \u2014 Fictional Sample",
+    "category": "MRI Written Report",
+    "language": "en",
+    "file_size": 925306,
+    "expected": {}
+  },
+  {
+    "filename": "Scanned_Blood_Report.jpg",
+    "title": "Scanned Blood & Vitamin Report (JPG) \u2014 Fictional Sample",
+    "category": "Vitamins & Minerals",
+    "language": "en",
+    "file_size": 101288,
+    "expected": {
+      "Vitamin D": "14.8",
+      "Vitamin B12": "185"
+    }
+  },
+  {
+    "filename": "Multi_Page_Medical_Report.pdf",
+    "title": "Multi-Page Comprehensive Health Panel \u2014 Fictional Sample",
+    "category": "Discharge Summary",
+    "language": "en",
+    "file_size": 935356,
+    "expected": {
+      "HbA1c": "6.1",
+      "Vitamin D": "19.4",
+      "Creatinine": "0.88"
+    }
+  },
+  {
+    "filename": "Kannada_Sample_Report.pdf",
+    "title": "Kannada Sample Report (\u0c95\u0ca8\u0ccd\u0ca8\u0ca1 \u0cae\u0cbe\u0ca6\u0cb0\u0cbf \u0cb5\u0cb0\u0ca6\u0cbf) \u2014 Fictional",
+    "category": "Complete Blood Count",
+    "language": "kn",
+    "file_size": 1016958,
+    "expected": {
+      "Haemoglobin": "11.4",
+      "TSH": "5.60"
+    }
+  },
+  {
+    "filename": "Hindi_Sample_Report.pdf",
+    "title": "Hindi Sample Report (\u0939\u093f\u0928\u094d\u0926\u0940 \u0928\u092e\u0942\u0928\u093e \u0930\u093f\u092a\u094b\u0930\u094d\u091f) \u2014 Fictional",
+    "category": "Complete Blood Count",
+    "language": "hi",
+    "file_size": 1100425,
+    "expected": {
+      "Total Cholesterol": "228",
+      "HbA1c": "6.8"
+    }
+  }
+]
