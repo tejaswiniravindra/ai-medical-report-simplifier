@@ -79,190 +79,63 @@ def _build_english_spoken_paragraphs(ctx: Dict[str, Any]) -> Tuple[List[str], bo
     Targets ~145–210 words (~55–85 seconds at comfortable neural pace) when sufficient data exists.
     Never fabricates or pads repetitive text if the document has sparse content.
     """
-    display_name = ctx.get("display_name") or "your uploaded report"
-    category = ctx.get("report_category") or "Document Report"
-    report_date = ctx.get("report_date")
-    page_count = int(ctx.get("page_count") or 1)
+    # Use medical-only analysis strictly — never speak filename, report date, patient/doctor details, or raw OCR text
+    from backend.app.ai_engine.medical_analyzer import build_medical_only_analysis
+
     pages: List[Dict[str, Any]] = ctx.get("pages") or []
     results: List[Dict[str, Any]] = ctx.get("results") or []
-    terms: List[Dict[str, Any]] = ctx.get("terms") or []
     sections: Dict[str, Any] = ctx.get("sections") or {}
-    comp: Dict[str, Any] = ctx.get("comprehensive_analysis") or {}
-    urgent: List[Dict[str, Any]] = ctx.get("urgent_notices") or []
-
     combined_text = " ".join((p.get("text") or "") for p in pages)
-    extracted_words = len(re.findall(r"\S+", combined_text))
-    tables = comp.get("tables_analysis") or []
-    numeric_stats = (comp.get("statistical_analysis") or {}).get("numeric_columns") or []
-    findings = sections.get("findings") or []
-    impressions = sections.get("impressions") or []
-    negations = sections.get("negations") or []
-
-    # Check honest sufficiency without artificial repetition
-    has_rich_data = (
-        len(results) >= 2
-        or len(tables) >= 1
-        or len(findings) >= 2
-        or extracted_words >= 45
+    med = build_medical_only_analysis(
+        lab_results=results,
+        sections=sections,
+        combined_text=combined_text,
+        settings=None,
+        use_ai=False,
     )
 
-    if not has_rich_data and extracted_words < 35 and len(results) == 0:
+    if not med.get("has_sufficient_medical_data"):
         note = (
-            f"This document contains limited extracted text ({extracted_words} words), "
-            "so a full 50-second explanation cannot be generated without adding unsupported information."
+            "The uploaded report does not contain enough readable medical findings, lab values, or vital signs "
+            "to generate a full 50-second medical explanation without inventing information."
         )
-        short_paras = [
-            f"Hello. You uploaded {display_name}, identified as a {category} across {page_count} page.",
-        ]
-        if combined_text.strip():
-            short_paras.append(f"The readable text extracted from this file states: {combined_text.strip()[:300]}.")
-        short_paras.append(
-            "Because there is very little text or structured data in the uploaded file, only these verified facts are summarized. Please upload a clearer or more complete report if more detail is needed."
-        )
-        return [_clean_sentence(p) for p in short_paras], True, note
+        return [
+            _clean_sentence(med["overall_health_assessment"]),
+            _clean_sentence(med["doctor_consultation_advice"]),
+        ], True, note
 
     paragraphs: List[str] = []
+    paragraphs.append("Hello. Here is a simple medical analysis of your findings.")
+    paragraphs.append(med["overall_health_assessment"])
 
-    # 1. Warm Introduction & Overview
-    date_phrase = f", dated {report_date}," if report_date else ""
-    page_word = "page" if page_count == 1 else "pages"
+    abn = med.get("abnormal_findings") or []
+    norm = med.get("normal_findings") or []
+    concerns = med.get("medical_concerns") or []
+    recs = med.get("recommendations") or []
+
+    if abn:
+        paragraphs.append("First, regarding abnormal findings that need attention: " + " ".join(_clean_sentence(x) for x in abn[:4]))
+    if norm:
+        paragraphs.append("For normal findings within the expected range: " + " ".join(_clean_sentence(x) for x in norm[:3]))
+    if concerns:
+        paragraphs.append("Possible health concerns to keep in mind: " + " ".join(_clean_sentence(x) for x in concerns[:3]))
+    if recs:
+        paragraphs.append("Recommended next steps: " + " ".join(_clean_sentence(x) for x in recs[:3]))
+    if med.get("doctor_consultation_advice"):
+        paragraphs.append(med["doctor_consultation_advice"])
+
     paragraphs.append(
-        f"Hello, here is a simple explanation of {display_name}, a {category}{date_phrase} covering {page_count} {page_word}."
+        "Please remember this explanation is for educational understanding only and is not a medical diagnosis."
     )
-
-    # 2. Medical Lab Results Walkthrough
-    if results:
-        within = [r for r in results if r.get("status_label") == "GREEN"]
-        critical = [r for r in results if r.get("status_label") == "RED"]
-        flagged = [r for r in results if r.get("status_label") == "AMBER"]
-        review_items = [r for r in results if r.get("status_label") in ("GREY", "BLUE")]
-
-        overview_sentence = f"Overall, {len(results)} test measurements were found."
-        if within:
-            sample_ok = ", ".join(r["test_name"] for r in within[:2])
-            overview_sentence += (
-                f" Out of these, {len(within)} {'is' if len(within) == 1 else 'are'} within the normal reference range, including {sample_ok}."
-            )
-        paragraphs.append(overview_sentence)
-
-        if urgent:
-            paragraphs.append(
-                f"An important notice in the report states: {urgent[0]['text']}. Please inform your doctor promptly."
-            )
-
-        # Explain top 2 critical/out-of-range values with clear meaning (~60-88s target across all 10 languages)
-        noteworthy = critical + flagged
-        if noteworthy:
-            for r in noteworthy[:2]:
-                unit_spoken = _humanize_unit_for_speech(r.get("unit"))
-                val_part = f"{r['value_raw']} {unit_spoken}".strip()
-                entry = find_term_entry(r.get("normalized_name") or r["test_name"])
-                meaning = ""
-                if entry and entry.get("en", {}).get("meaning"):
-                    m_txt = entry["en"]["meaning"].strip().rstrip(".")
-                    meaning = f" In simple words, it reflects {m_txt[0].lower() + m_txt[1:]}."
-                ref_part = f" of {r['ref_range_raw']}" if r.get("ref_range_raw") else ""
-                if r.get("status_label") == "RED":
-                    desc = f"{r['test_name']} is {val_part}, marked critical compared to the reference range{ref_part}.{meaning}"
-                else:
-                    dir_word = "above" if r.get("direction") == "above" else "below"
-                    desc = f"{r['test_name']} is {val_part}, which is {dir_word} the expected range{ref_part}.{meaning}"
-                paragraphs.append(desc)
-            if len(noteworthy) > 2:
-                extra = ", ".join(f"{x['test_name']} at {x['value_raw']}" for x in noteworthy[2:5])
-                paragraphs.append(f"Additional out-of-range findings include {extra}.")
-        elif review_items and not within:
-            for r in review_items[:2]:
-                unit_spoken = _humanize_unit_for_speech(r.get("unit"))
-                paragraphs.append(
-                    f"{r['test_name']} was recorded as {r['value_raw']} {unit_spoken} without a printed reference range."
-                )
-
-        # Include up to 2 within-range explanations when few abnormal exist so duration comfortably exceeds 50s
-        if len(noteworthy) <= 1 and len(within) >= 2:
-            for r in within[:2]:
-                entry = find_term_entry(r.get("normalized_name") or r["test_name"])
-                if entry and entry.get("en", {}).get("meaning"):
-                    unit_spoken = _humanize_unit_for_speech(r.get("unit"))
-                    m_txt = entry["en"]["meaning"].strip().rstrip(".")
-                    paragraphs.append(
-                        f"Your {r['test_name']} level is {r['value_raw']} {unit_spoken}, within normal limits, reflecting {m_txt[0].lower() + m_txt[1:]}."
-                    )
-
-    # 3. Radiology / Narrative Findings & Preserved Negations
-    if findings:
-        joined_findings = " ".join(f["text"] for f in findings[:2])
-        paragraphs.append(f"Regarding written clinical observations, the report notes: {joined_findings}")
-
-    if negations:
-        neg_lines = "; ".join(n["phrase"] for n in negations[:2])
-        paragraphs.append(
-            f"The report also records reassuring negative findings, stating: {neg_lines}."
-        )
-
-    if impressions:
-        imp_text = " ".join(i["text"] for i in impressions[:2])
-        paragraphs.append(f"In the conclusion section, the specialist wrote: {imp_text}")
-
-    # 4. General Tabular / Non-Medical Document Observations
-    if not results and (numeric_stats or tables or comp.get("important_insights")):
-        if numeric_stats:
-            stats_parts = []
-            for ns in numeric_stats[:3]:
-                stats_parts.append(
-                    f"for {ns['column']}, the total is {ns['sum']} with an average of {ns['mean']} across {ns['count']} entries"
-                )
-            paragraphs.append("From the structured data in this file, " + "; and ".join(stats_parts) + ".")
-        insights = comp.get("important_insights") or []
-        for ins in insights[:2]:
-            paragraphs.append(ins)
-        if comp.get("final_conclusion"):
-            paragraphs.append(comp["final_conclusion"])
-
-    # Fallback narrative coverage if report is pure prose
-    if not results and not findings and not numeric_stats and extracted_words >= 45:
-        clean_prose = " ".join(combined_text.split())
-        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_prose) if len(s.strip()) > 15]
-        if sentences:
-            paragraphs.append("Here are the main points extracted from the document: " + " ".join(sentences[:4]))
-        if terms:
-            term_notes = [f"{te['term']} means {te['simple_meaning']}" for te in terms[:2]]
-            paragraphs.append("Key medical terms mentioned include: " + " ".join(term_notes))
-
-    # 5. Final Summary & Safe Healthcare Reminder
-    is_medical = bool(
-        results
-        or terms
-        or findings
-        or impressions
-        or urgent
-        or re.search(
-            r"blood|thyroid|liver|kidney|lipid|urine|ultrasound|mri|ct scan|x-ray|discharge|laboratory|haemoglobin|glucose",
-            category,
-            re.I,
-        )
+    cleaned_paras = [_clean_sentence(p) for p in paragraphs if p and p.strip()]
+    word_total = sum(len(p.split()) for p in cleaned_paras)
+    is_short = word_total < 80
+    note = (
+        "This medical report has limited findings, so the explanation covers only the verified medical points without inventing extra details."
+        if is_short
+        else None
     )
-    if is_medical:
-        paragraphs.append(
-            "In summary, this explanation is for educational understanding only and is not a medical diagnosis. Please review these results with a qualified healthcare professional to discuss any follow-up."
-        )
-    else:
-        paragraphs.append(
-            "This completes the audio summary based strictly on the contents extracted from your uploaded file."
-        )
-
-    cleaned = [_clean_sentence(p) for p in paragraphs if p.strip()]
-    joined_words = len(" ".join(cleaned).split())
-
-    insufficient = False
-    note = None
-    if joined_words < 95 and extracted_words < 40 and len(results) < 2:
-        insufficient = True
-        note = (
-            "The uploaded document contains limited extractable details, so the spoken summary is kept brief and factual without adding unsupported filler."
-        )
-
-    return cleaned, insufficient, note
+    return cleaned_paras, is_short, note
 
 
 def _translate_via_ai(english_script: str, target_lang: str, settings: Dict[str, Any]) -> Optional[str]:

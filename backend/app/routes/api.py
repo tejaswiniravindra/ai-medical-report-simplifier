@@ -579,7 +579,20 @@ def get_summary(report_id: str):
         translations = json.loads(rep.translations_json) if rep.translations_json else {}
 
         if lang in translations:
-            return jsonify(translations[lang])
+            cached_summary = translations[lang]
+            if not cached_summary.get("medical_analysis"):
+                from backend.app.ai_engine.medical_analyzer import build_medical_only_analysis
+                raw_data = json.loads(rep.raw_text_json) if rep.raw_text_json else {"pages": []}
+                sections = json.loads(rep.extracted_sections_json) if rep.extracted_sections_json else {}
+                combined_text = "\n\n".join(p.get("text") or "" for p in raw_data.get("pages", []))
+                cached_summary["medical_analysis"] = build_medical_only_analysis(
+                    lab_results=[_serialize_result(r) for r in rep.test_results],
+                    sections=sections,
+                    combined_text=combined_text,
+                    settings=settings,
+                    use_ai=False,
+                )
+            return jsonify(cached_summary)
 
         serialized_results = [_serialize_result(r) for r in rep.test_results]
         serialized_terms = [_serialize_term(t) for t in rep.term_explanations]

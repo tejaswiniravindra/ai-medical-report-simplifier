@@ -164,6 +164,29 @@ export interface ReportDetail {
   disclaimer: string;
 }
 
+export interface VitalSign {
+  name: string;
+  value: string;
+  unit: string;
+  status: 'NORMAL' | 'ABNORMAL';
+  direction: string;
+  explanation: string;
+}
+
+export interface MedicalAnalysis {
+  has_sufficient_medical_data: boolean;
+  mode: string;
+  mode_label: string;
+  overall_health_assessment: string;
+  normal_findings: string[];
+  abnormal_findings: string[];
+  medical_concerns: string[];
+  recommendations: string[];
+  doctor_consultation_advice: string;
+  vitals: VitalSign[];
+  disclaimer: string;
+}
+
 export interface ReportSummary {
   language?: string;
   mode: string;
@@ -178,6 +201,7 @@ export interface ReportSummary {
   questions_for_doctor: string[];
   warnings: string[];
   disclaimer: string;
+  medical_analysis?: MedicalAnalysis;
   localized_terms?: TermExplanation[];
   translation_limitation?: string | null;
 }

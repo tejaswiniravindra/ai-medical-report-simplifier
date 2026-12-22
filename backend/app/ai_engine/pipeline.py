@@ -16,6 +16,7 @@ from backend.app.nlp.parser import (
 )
 from backend.app.ai_engine.explainer import build_rule_based_summary, try_ollama_enrichment
 from backend.app.ai_engine.comprehensive_analyzer import build_comprehensive_analysis
+from backend.app.ai_engine.medical_analyzer import build_medical_only_analysis
 from backend.app.translation.translator import localize_report_summary
 from backend.app.utils.privacy import mask_sensitive_identifiers, get_settings
 
@@ -171,8 +172,17 @@ def run_analysis_pipeline(report_id: str, language: str = "en", use_ai: bool = T
             settings=settings,
         )
 
-        # Keep medical summary synchronized with comprehensive analysis
-        if lab_results or medical_is_present(combined_text):
+        # Build strict medical-only analysis (no patient/doctor/hospital/date/filename/raw text)
+        medical_analysis = build_medical_only_analysis(
+            lab_results=lab_results,
+            sections=sections,
+            combined_text=combined_text,
+            settings=settings,
+            use_ai=use_ai,
+        )
+
+        # Keep medical summary synchronized with medical-only analysis
+        if lab_results or medical_is_present(combined_text) or medical_analysis.get("has_sufficient_medical_data"):
             summary_en = build_rule_based_summary(
                 report_category=report_category,
                 lab_results=lab_results,
@@ -189,22 +199,23 @@ def run_analysis_pipeline(report_id: str, language: str = "en", use_ai: bool = T
                 )
         else:
             summary_en = {
-                "mode": comprehensive["ai_status"],
-                "mode_label": comprehensive["ai_provider_label"],
-                "overview": comprehensive["executive_summary"],
-                "key_findings": comprehensive["key_findings"],
-                "conclusion_explanation": comprehensive["final_conclusion"],
+                "mode": medical_analysis["mode"],
+                "mode_label": medical_analysis["mode_label"],
+                "overview": medical_analysis["overall_health_assessment"],
+                "key_findings": medical_analysis["abnormal_findings"] + medical_analysis["normal_findings"],
+                "conclusion_explanation": medical_analysis["doctor_consultation_advice"],
                 "preserved_negations": [],
                 "preserved_uncertainties": [],
-                "report_recommendations": comprehensive["recommendations"],
+                "report_recommendations": medical_analysis["recommendations"],
                 "urgent_notices": [],
-                "questions_for_doctor": comprehensive["recommendations"],
+                "questions_for_doctor": medical_analysis["recommendations"],
                 "warnings": ocr_out.get("warnings", []),
-                "disclaimer": (
-                    "Analysis generated strictly from extracted file contents. "
-                    + (comprehensive.get("ai_configuration_note") or "")
-                ),
+                "disclaimer": medical_analysis["disclaimer"],
             }
+        summary_en["medical_analysis"] = medical_analysis
+        summary_en["overview"] = medical_analysis["overall_health_assessment"]
+        summary_en["report_recommendations"] = medical_analysis["recommendations"]
+        summary_en["conclusion_explanation"] = medical_analysis["doctor_consultation_advice"]
 
         _update_progress(report_id, "preparing_language", 88)
         translations: Dict[str, Any] = {"en": summary_en}
