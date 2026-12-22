@@ -667,6 +667,80 @@ def _safe_json_loads(raw: Optional[str], default: Any):
         return default
 
 
+@api_bp.route("/report/<report_id>/translate-medical", methods=["POST"])
+def translate_medical_report_endpoint(report_id: str):
+    """
+    Translate the complete medical-only analysis report (all 6 sections, vitals,
+    lab explanations, medical term meanings, and urgent notices) into any of the
+    10 supported languages while strictly preserving numeric values, units, and status codes.
+    """
+    from backend.app.ai_engine.medical_analyzer import build_medical_only_analysis
+    from backend.app.ai_engine.medical_translator import translate_full_medical_report
+
+    data = request.get_json(silent=True) or {}
+    lang = str(data.get("lang", "en")).lower().strip()
+    if lang not in SUPPORTED_AUDIO_LANGS:
+        return jsonify(
+            {"error": f"Unsupported language '{lang}'. Supported: {', '.join(SUPPORTED_AUDIO_LANGS)}."}
+        ), 400
+
+    settings = get_settings()
+    user = get_current_user_from_request()
+    uid = user.id if user else None
+    db = SessionLocal()
+    try:
+        rep = db.query(Report).filter(Report.id == report_id).first()
+        auth_err = _authorize_report(rep, uid)
+        if auth_err:
+            return auth_err
+
+        raw_data = _safe_json_loads(rep.raw_text_json, {"pages": []})
+        sections = _safe_json_loads(rep.extracted_sections_json, {})
+        urgent = _safe_json_loads(rep.urgent_notices_json, [])
+        base_summary = _safe_json_loads(rep.summary_json, {})
+        translations = _safe_json_loads(rep.translations_json, {})
+        lab_results = [_serialize_result(r) for r in rep.test_results]
+        terms = [_serialize_term(t) for t in rep.term_explanations]
+
+        cache_slot = f"medical_full:{lang}"
+        if lang != "en" and cache_slot in translations and isinstance(translations[cache_slot], dict):
+            cached_payload = dict(translations[cache_slot])
+            cached_payload["cached"] = True
+            return jsonify(cached_payload)
+
+        med_en = base_summary.get("medical_analysis")
+        if not isinstance(med_en, dict) or not med_en.get("overall_health_assessment"):
+            combined_text = "\n\n".join(p.get("text") or "" for p in raw_data.get("pages", []))
+            med_en = build_medical_only_analysis(
+                lab_results=lab_results,
+                sections=sections,
+                combined_text=combined_text,
+                settings=settings,
+                use_ai=False,
+            )
+
+        payload = translate_full_medical_report(
+            medical_analysis=med_en,
+            lab_results=lab_results,
+            terms=terms,
+            urgent_notices=urgent,
+            target_lang=lang,
+        )
+
+        if lang != "en" and payload.get("engine") != "unknown":
+            translations[cache_slot] = payload
+            rep.translations_json = json.dumps(translations)
+            db.commit()
+
+        return jsonify(payload)
+    except ValueError as ve:
+        return jsonify({"error": str(ve)}), 400
+    except Exception as exc:
+        return jsonify({"error": f"Translation failed: {type(exc).__name__}. Please retry."}), 502
+    finally:
+        db.close()
+
+
 @api_bp.route("/report/<report_id>/audio-explanation", methods=["POST"])
 def generate_report_audio_explanation(report_id: str):
     """

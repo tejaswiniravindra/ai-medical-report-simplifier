@@ -187,6 +187,17 @@ export interface MedicalAnalysis {
   disclaimer: string;
 }
 
+export interface TranslatedMedicalPayload {
+  lang: string;
+  language_name: string;
+  engine: string;
+  cached: boolean;
+  medical_analysis: MedicalAnalysis;
+  results_explanations: Record<string, string>;
+  terms_explanations: Record<string, string>;
+  urgent_notices: string[];
+}
+
 export interface ReportSummary {
   language?: string;
   mode: string;
@@ -348,6 +359,12 @@ export const api = {
       body: JSON.stringify({ corrections }),
     }).then(handleJson<any>),
   voiceStatus: () => authFetch(`${BASE}/voice/status`).then(handleJson<any>),
+  translateMedicalReport: (reportId: string, lang: string) =>
+    authFetch(`${BASE}/report/${reportId}/translate-medical`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang }),
+    }).then(handleJson<TranslatedMedicalPayload>),
   generateAudioExplanation: (
     reportId: string,
     opts: { lang: string; rate?: number; volume?: number; voice_id?: string }

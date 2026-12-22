@@ -11,9 +11,12 @@ import {
   MessageSquare,
   Upload,
   ShieldCheck,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { useApp } from '../hooks/AppContext';
 import { api, LabResult } from '../services/api';
+import { REPORT_LABELS } from '../languages/reportLabels';
 import { ListenToReportPlayer } from './ListenToReportPlayer';
 import { AskMyReport } from './AskMyReport';
 
@@ -33,17 +36,33 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
   const {
     activeReport,
     activeSummary,
+    audioLanguage,
+    translatedMedical,
+    translatingMedical,
+    translationError,
+    retryMedicalTranslation,
     loadingReport,
   } = useApp();
 
   const [selectedResult, setSelectedResult] = useState<LabResult | null>(null);
   const [showAskPanel, setShowAskPanel] = useState(false);
 
+  const L = REPORT_LABELS[audioLanguage] || REPORT_LABELS.en;
+  const activeTranslation =
+    audioLanguage !== 'en' && translatedMedical?.lang === audioLanguage ? translatedMedical : null;
+
   const results = activeReport?.results || [];
   const terms = activeReport?.terms || [];
-  const med = activeSummary?.medical_analysis;
+  const med = activeTranslation?.medical_analysis || activeSummary?.medical_analysis;
 
   const vitals = med?.vitals || [];
+
+  const urgentNotices = useMemo(() => {
+    if (activeTranslation?.urgent_notices?.length) {
+      return activeTranslation.urgent_notices;
+    }
+    return (activeReport?.urgent_notices || []).map((u) => u.text);
+  }, [activeTranslation, activeReport]);
 
   const normalFindings = useMemo(() => {
     if (med?.normal_findings) return med.normal_findings;
@@ -52,10 +71,10 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
       .map(
         (r) =>
           `${r.test_name}: ${r.value_raw} ${r.unit || ''}${
-            r.ref_range_raw ? ` (reference range: ${r.ref_range_raw})` : ''
-          } — within the expected range.`
+            r.ref_range_raw ? ` (${L.refRangeCol}: ${r.ref_range_raw})` : ''
+          }`
       );
-  }, [med, results]);
+  }, [med, results, L.refRangeCol]);
 
   const abnormalFindings = useMemo(() => {
     if (med?.abnormal_findings) return med.abnormal_findings;
@@ -64,45 +83,42 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
       .map(
         (r) =>
           `${r.test_name}: ${r.value_raw} ${r.unit || ''}${
-            r.ref_range_raw ? ` (reference range: ${r.ref_range_raw})` : ''
-          } — ${r.explanation}`
+            r.ref_range_raw ? ` (${L.refRangeCol}: ${r.ref_range_raw})` : ''
+          } — ${activeTranslation?.results_explanations?.[String(r.id)] || r.explanation}`
       );
-  }, [med, results]);
+  }, [med, results, activeTranslation, L.refRangeCol]);
 
   const medicalConcerns = useMemo(() => {
     if (med?.medical_concerns?.length) return med.medical_concerns;
-    if (abnormalFindings.length > 0) {
-      return [
-        'One or more findings fall outside typical reference ranges and should be reviewed with a doctor alongside your symptoms and medical history.',
-      ];
-    }
-    return ['No abnormal patterns or concerning out-of-range values were identified.'];
-  }, [med, abnormalFindings]);
+    if (abnormalFindings.length > 0) return abnormalFindings.slice(0, 3);
+    return [L.abnormalEmpty];
+  }, [med, abnormalFindings, L.abnormalEmpty]);
 
   const recommendations = useMemo(() => {
     if (med?.recommendations?.length) return med.recommendations;
     if (activeSummary?.report_recommendations?.length) return activeSummary.report_recommendations;
-    return [
-      'Review these findings with a qualified healthcare professional.',
-      'Track any ongoing symptoms, medications, or changes in health.',
-    ];
+    return [];
   }, [med, activeSummary]);
 
   const overallAssessment =
-    med?.overall_health_assessment ||
-    activeSummary?.overview ||
-    'Medical analysis is available below based on the extracted clinical findings.';
+    med?.overall_health_assessment || activeSummary?.overview || '';
 
   const doctorAdvice =
-    med?.doctor_consultation_advice ||
-    activeSummary?.conclusion_explanation ||
-    'Please review these results with a qualified healthcare professional.';
+    med?.doctor_consultation_advice || activeSummary?.conclusion_explanation || '';
+
+  const getLabStatusText = (r: LabResult) => {
+    if (r.status_label === 'GREEN') return L.statusNormal;
+    if (r.status_label === 'RED') return L.statusCritical;
+    if (r.status_label === 'AMBER') return r.direction === 'above' ? L.statusHigh : L.statusLow;
+    if (r.status_label === 'BLUE') return L.statusInfo;
+    return L.statusReview;
+  };
 
   if (loadingReport) {
     return (
       <div className="bg-white dark:bg-[#071E34] text-[#102A43] dark:text-[#F5FAFF] rounded-2xl border border-slate-200 dark:border-cyan/20 p-10 text-center">
         <div className="inline-block w-7 h-7 border-2 border-[#0066FF] border-t-transparent rounded-full animate-spin mb-3" />
-        <p className="text-sm font-semibold">Analyzing medical findings...</p>
+        <p className="text-sm font-semibold">{L.loadingMsg}</p>
       </div>
     );
   }
@@ -110,17 +126,19 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
   if (!activeReport || !activeSummary) return null;
 
   return (
-    <div className="bg-white dark:bg-[#071E34] text-[#102A43] dark:text-[#F5FAFF] rounded-2xl border border-slate-200 dark:border-cyan/20 shadow-sm overflow-hidden">
-      {/* Header — Medical Analysis Only (no filename, report date, patient/doctor info) */}
+    <div
+      data-testid="medical-report-view"
+      data-lang={audioLanguage}
+      className="bg-white dark:bg-[#071E34] text-[#102A43] dark:text-[#F5FAFF] rounded-2xl border border-slate-200 dark:border-cyan/20 shadow-sm overflow-hidden"
+    >
+      {/* Header — Synchronized with selectedLanguage */}
       <div className="px-6 py-5 border-b border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-[#051B30] flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <Stethoscope className="w-5 h-5 text-[#0066FF] dark:text-cyan shrink-0" />
-            <h2 className="font-heading text-xl font-bold">Medical Report Analysis</h2>
+            <h2 className="font-heading text-xl font-bold">{L.headerTitle}</h2>
           </div>
-          <p className="text-xs text-[#627D98] dark:text-slate-400 mt-1">
-            Educational medical interpretation of lab results, vital signs, and clinical findings
-          </p>
+          <p className="text-xs text-[#627D98] dark:text-slate-400 mt-1">{L.headerSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -134,7 +152,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span>Ask Question</span>
+            <span>{L.askQuestion}</span>
           </button>
 
           <button
@@ -143,28 +161,53 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
             className="px-3.5 py-1.5 rounded-lg bg-[#0066FF] text-white text-xs font-semibold flex items-center gap-1.5 hover:brightness-110 transition"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>Upload Another Report</span>
+            <span>{L.uploadAnother}</span>
           </button>
         </div>
       </div>
 
-      {/* Urgent Clinical Notices (if any) */}
-      {activeReport.urgent_notices && activeReport.urgent_notices.length > 0 && (
+      {/* Urgent Clinical Notices */}
+      {urgentNotices.length > 0 && (
         <div className="mx-6 mt-5 p-4 rounded-xl bg-red-50 dark:bg-red-900/25 border border-red-300 dark:border-red-700 text-red-900 dark:text-red-100 flex items-start gap-3">
           <AlertOctagon className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
           <div className="text-sm space-y-1">
-            <div className="font-bold">Findings Requiring Prompt Medical Attention:</div>
-            {activeReport.urgent_notices.map((u, i) => (
-              <div key={i}>• {u.text}</div>
+            <div className="font-bold">{L.urgentTitle}</div>
+            {urgentNotices.map((txt, i) => (
+              <div key={i}>• {txt}</div>
             ))}
           </div>
         </div>
       )}
 
-      {/* 10-Language Medical Audio Explanation Player */}
+      {/* 10-Language Synchronized Audio Player */}
       <div className="px-6 pt-5">
-        <ListenToReportPlayer reportId={activeReport.id} reportName="Medical Analysis" />
+        <ListenToReportPlayer reportId={activeReport.id} reportName={L.headerTitle} />
       </div>
+
+      {/* Translation Loading / Error Feedback */}
+      {translatingMedical && audioLanguage !== 'en' && (
+        <div className="mx-6 mt-4 p-3 rounded-xl bg-blue-50 dark:bg-cyan/10 border border-blue-200 dark:border-cyan/30 text-xs flex items-center gap-2 text-[#0066FF] dark:text-cyan font-semibold">
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          <span>{L.translatingMsg}</span>
+        </div>
+      )}
+
+      {translationError && !translatingMedical && audioLanguage !== 'en' && (
+        <div className="mx-6 mt-4 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-700/50 text-xs flex flex-wrap items-center justify-between gap-2 text-red-800 dark:text-red-200">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{L.translationErrorMsg} ({translationError})</span>
+          </span>
+          <button
+            type="button"
+            onClick={retryMedicalTranslation}
+            className="px-3 py-1 rounded-lg bg-red-600 text-white font-semibold flex items-center gap-1 hover:brightness-110"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>{L.retryBtn}</span>
+          </button>
+        </div>
+      )}
 
       {/* Grounded Medical Q&A */}
       {showAskPanel && (
@@ -173,13 +216,13 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
         </div>
       )}
 
-      {/* Strictly Medical Analysis — 6 Required Sections */}
+      {/* Strictly Medical Analysis — 6 Required Sections (100% Translated) */}
       <div className="p-6 space-y-7">
         {/* 1. Overall Health Assessment */}
         <section className="space-y-3">
           <h3 className="font-heading text-lg font-bold border-b border-slate-200 dark:border-white/10 pb-2 flex items-center gap-2">
             <HeartPulse className="w-5 h-5 text-[#0066FF] dark:text-cyan shrink-0" />
-            <span>Overall Health Assessment</span>
+            <span>{L.overallHeading}</span>
           </h3>
           <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-cyan/10 border border-blue-200 dark:border-cyan/25 text-sm leading-relaxed">
             {overallAssessment}
@@ -190,10 +233,10 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
               <table className="w-full text-sm text-left">
                 <thead className="bg-slate-50 dark:bg-white/5 text-xs text-[#627D98] dark:text-slate-300">
                   <tr>
-                    <th className="py-2.5 px-3">Vital Sign</th>
-                    <th className="py-2.5 px-3">Measured Value</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Interpretation</th>
+                    <th className="py-2.5 px-3">{L.vitalSignCol}</th>
+                    <th className="py-2.5 px-3">{L.measuredValueCol}</th>
+                    <th className="py-2.5 px-3">{L.statusCol}</th>
+                    <th className="py-2.5 px-3">{L.interpretationCol}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/5">
@@ -209,10 +252,10 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
                             v.status === 'NORMAL' ? STATUS_BADGE.GREEN : STATUS_BADGE.AMBER
                           }`}
                         >
-                          {v.status === 'NORMAL' ? 'Normal' : v.direction}
+                          {v.status === 'NORMAL' ? L.statusNormal : v.direction}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-xs">{v.explanation}</td>
+                      <td className="py-2.5 px-3 text-xs leading-relaxed">{v.explanation}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -225,7 +268,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
         <section className="space-y-3">
           <h3 className="font-heading text-lg font-bold border-b border-slate-200 dark:border-white/10 pb-2 text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 shrink-0" />
-            <span>Normal Findings</span>
+            <span>{L.normalHeading}</span>
           </h3>
           {normalFindings.length > 0 ? (
             <ul className="space-y-2 text-sm list-disc pl-5 leading-relaxed">
@@ -234,9 +277,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-[#627D98] dark:text-slate-400">
-              No explicitly normal medical measurements with reference ranges were identified.
-            </p>
+            <p className="text-sm text-[#627D98] dark:text-slate-400">{L.normalEmpty}</p>
           )}
         </section>
 
@@ -244,7 +285,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
         <section className="space-y-3">
           <h3 className="font-heading text-lg font-bold border-b border-slate-200 dark:border-white/10 pb-2 text-amber-700 dark:text-amber-300 flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 shrink-0" />
-            <span>Abnormal Findings</span>
+            <span>{L.abnormalHeading}</span>
           </h3>
           {abnormalFindings.length > 0 ? (
             <div className="space-y-2">
@@ -258,23 +299,21 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
               ))}
             </div>
           ) : (
-            <p className="text-sm text-emerald-700 dark:text-emerald-300">
-              No abnormal or out-of-range medical findings were identified from the available values.
-            </p>
+            <p className="text-sm text-emerald-700 dark:text-emerald-300">{L.abnormalEmpty}</p>
           )}
 
-          {/* Structured Blood / Lab Test Values Table (medical parameters only) */}
+          {/* Structured Lab Values Table — exact numbers, units, reference ranges preserved */}
           {results.length > 0 && (
             <div className="pt-2 space-y-3">
               <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 dark:bg-white/5 text-xs text-[#627D98] dark:text-slate-300">
                     <tr>
-                      <th className="py-2.5 px-3">Test / Parameter</th>
-                      <th className="py-2.5 px-3">Value</th>
-                      <th className="py-2.5 px-3">Unit</th>
-                      <th className="py-2.5 px-3">Reference Range</th>
-                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3">{L.testCol}</th>
+                      <th className="py-2.5 px-3">{L.valueCol}</th>
+                      <th className="py-2.5 px-3">{L.unitCol}</th>
+                      <th className="py-2.5 px-3">{L.refRangeCol}</th>
+                      <th className="py-2.5 px-3">{L.statusCol}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/5">
@@ -287,24 +326,14 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
                         <td className="py-2.5 px-3 font-semibold">{r.test_name}</td>
                         <td className="py-2.5 px-3 font-bold">{r.value_raw}</td>
                         <td className="py-2.5 px-3 text-xs">{r.unit || '—'}</td>
-                        <td className="py-2.5 px-3 text-xs">{r.ref_range_raw || 'Not printed'}</td>
+                        <td className="py-2.5 px-3 text-xs">{r.ref_range_raw || L.notPrinted}</td>
                         <td className="py-2.5 px-3">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                               STATUS_BADGE[r.status_label] || STATUS_BADGE.GREY
                             }`}
                           >
-                            {r.status_label === 'GREEN'
-                              ? 'Normal'
-                              : r.status_label === 'RED'
-                              ? 'Critical'
-                              : r.status_label === 'AMBER'
-                              ? r.direction === 'above'
-                                ? 'High'
-                                : 'Low'
-                              : r.status_label === 'BLUE'
-                              ? 'Informational'
-                              : 'Review'}
+                            {getLabStatusText(r)}
                           </span>
                         </td>
                       </tr>
@@ -318,7 +347,10 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
                   <div className="font-bold">
                     {selectedResult.test_name}: {selectedResult.value_raw} {selectedResult.unit || ''}
                   </div>
-                  <div>{selectedResult.explanation}</div>
+                  <div>
+                    {activeTranslation?.results_explanations?.[String(selectedResult.id)] ||
+                      selectedResult.explanation}
+                  </div>
                 </div>
               )}
             </div>
@@ -329,7 +361,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
         <section className="space-y-3">
           <h3 className="font-heading text-lg font-bold border-b border-slate-200 dark:border-white/10 pb-2 flex items-center gap-2">
             <AlertOctagon className="w-5 h-5 text-[#0066FF] dark:text-cyan shrink-0" />
-            <span>Medical Concerns</span>
+            <span>{L.concernsHeading}</span>
           </h3>
           <ul className="space-y-2 text-sm list-disc pl-5 leading-relaxed">
             {medicalConcerns.map((item, idx) => (
@@ -348,7 +380,9 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
                     {te.term}
                     {te.full_form && te.full_form !== te.term ? ` (${te.full_form})` : ''}
                   </div>
-                  <div className="text-xs leading-relaxed">{te.simple_meaning}</div>
+                  <div className="text-xs leading-relaxed">
+                    {activeTranslation?.terms_explanations?.[String(te.id)] || te.simple_meaning}
+                  </div>
                 </div>
               ))}
             </div>
@@ -359,7 +393,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
         <section className="space-y-3">
           <h3 className="font-heading text-lg font-bold border-b border-slate-200 dark:border-white/10 pb-2 flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-[#0066FF] dark:text-cyan shrink-0" />
-            <span>Recommendations</span>
+            <span>{L.recommendationsHeading}</span>
           </h3>
           <ul className="space-y-2 text-sm list-disc pl-5 leading-relaxed">
             {recommendations.map((item, idx) => (
@@ -372,7 +406,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
         <section className="space-y-4">
           <h3 className="font-heading text-lg font-bold border-b border-slate-200 dark:border-white/10 pb-2 flex items-center gap-2">
             <Stethoscope className="w-5 h-5 text-[#0066FF] dark:text-cyan shrink-0" />
-            <span>Doctor Consultation Advice</span>
+            <span>{L.doctorAdviceHeading}</span>
           </h3>
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 text-sm leading-relaxed">
             {doctorAdvice}
@@ -381,7 +415,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 text-xs flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 text-[#0066FF] dark:text-cyan shrink-0 mt-0.5" />
             <span>
-              <b>Important Reminder:</b> This analysis provides educational information based only on the medical findings present in your report. It does not make a definitive diagnosis or replace professional medical advice.
+              <b>{L.reminderTitle}</b> {L.reminderBody}
             </span>
           </div>
 
@@ -389,30 +423,30 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
           <div className="pt-2 flex flex-wrap items-center gap-2.5 border-t border-slate-200 dark:border-white/10">
             <button
               type="button"
-              onClick={() => api.downloadFile(activeReport.id, 'pdf', 'en', 'medical_analysis').catch(() => {})}
+              onClick={() => api.downloadFile(activeReport.id, 'pdf', audioLanguage, 'medical_analysis').catch(() => {})}
               className="px-4 py-2 rounded-xl bg-[#0066FF] text-white text-xs font-semibold flex items-center gap-1.5 hover:brightness-110 transition"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download PDF</span>
+              <span>{L.downloadPdf}</span>
             </button>
 
             {results.length > 0 && (
               <>
                 <button
                   type="button"
-                  onClick={() => api.downloadFile(activeReport.id, 'csv', 'en', 'medical_analysis').catch(() => {})}
+                  onClick={() => api.downloadFile(activeReport.id, 'csv', audioLanguage, 'medical_analysis').catch(() => {})}
                   className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-white/20 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-white/5"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Export CSV</span>
+                  <span>{L.exportCsv}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => api.downloadFile(activeReport.id, 'xlsx', 'en', 'medical_analysis').catch(() => {})}
+                  onClick={() => api.downloadFile(activeReport.id, 'xlsx', audioLanguage, 'medical_analysis').catch(() => {})}
                   className="px-3.5 py-2 rounded-xl border border-emerald-300 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-900/20"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Export Excel (.xlsx)</span>
+                  <span>{L.exportExcel}</span>
                 </button>
               </>
             )}
@@ -423,7 +457,7 @@ export const ReportAnalysisView: React.FC<ReportAnalysisViewProps> = ({ onUpload
               className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-white/20 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-white/5"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
+              <span>{L.printBtn}</span>
             </button>
           </div>
         </section>

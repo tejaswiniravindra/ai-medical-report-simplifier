@@ -302,7 +302,13 @@ def protect_clinical_tokens(text: str) -> Tuple[str, Dict[str, str]]:
 def restore_clinical_tokens(text: str, tokens: Dict[str, str]) -> str:
     restored = text
     for key, val in tokens.items():
-        restored = restored.replace(key, val)
+        if key in restored:
+            restored = restored.replace(key, val)
+        else:
+            m_num = re.search(r"(\d+)", key)
+            if m_num:
+                num = m_num.group(1)
+                restored = re.sub(rf"_{{0,2}}\s*AMRS[_\s]*{num}\s*_{{0,2}}", val, restored, flags=re.I)
     return restored
 
 

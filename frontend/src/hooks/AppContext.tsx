@@ -1,5 +1,13 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { api, AppSettings, DashboardStats, ReportDetail, ReportSummary, UserProfile } from '../services/api';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import {
+  api,
+  AppSettings,
+  DashboardStats,
+  ReportDetail,
+  ReportSummary,
+  TranslatedMedicalPayload,
+  UserProfile,
+} from '../services/api';
 import { AudioLangCode, LangCode, UI_STRINGS } from '../languages/uiStrings';
 
 interface AppContextType {
@@ -12,6 +20,10 @@ interface AppContextType {
   activeReportId: string | null;
   activeReport: ReportDetail | null;
   activeSummary: ReportSummary | null;
+  translatedMedical: TranslatedMedicalPayload | null;
+  translatingMedical: boolean;
+  translationError: string | null;
+  retryMedicalTranslation: () => void;
   sessionReports: { id: string; display_name: string; file_type: string }[];
   userHistory: any[];
   dashboardStats: DashboardStats;
@@ -89,6 +101,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [activeReport, setActiveReport] = useState<ReportDetail | null>(null);
   const [activeSummary, setActiveSummary] = useState<ReportSummary | null>(null);
+  const [translatedMedical, setTranslatedMedical] = useState<TranslatedMedicalPayload | null>(null);
+  const [translatingMedical, setTranslatingMedical] = useState<boolean>(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const [translationRetryTick, setTranslationRetryTick] = useState<number>(0);
+  const translationCacheRef = useRef<Record<string, TranslatedMedicalPayload>>({});
+  const translationReqIdRef = useRef<number>(0);
   const [sessionReports, setSessionReports] = useState<{ id: string; display_name: string; file_type: string }[]>([]);
   const [userHistory, setUserHistory] = useState<any[]>([]);
   const [dashboardStats, setDashboardStats] = useState<DashboardStats>(DEFAULT_STATS);
@@ -167,6 +185,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAudioLanguageState(clean);
     localStorage.setItem('amrs_audio_language', clean);
   }, []);
+
+  const retryMedicalTranslation = useCallback(() => {
+    if (activeReportId) {
+      delete translationCacheRef.current[`${activeReportId}:${audioLanguage}`];
+    }
+    setTranslationRetryTick((n) => n + 1);
+  }, [activeReportId, audioLanguage]);
+
+  // Keep written medical report strictly synchronized with selected audioLanguage
+  useEffect(() => {
+    if (!activeReportId || !activeReport || activeReport.status !== 'completed') {
+      setTranslatedMedical(null);
+      setTranslatingMedical(false);
+      setTranslationError(null);
+      return;
+    }
+    if (audioLanguage === 'en') {
+      translationReqIdRef.current++;
+      setTranslatedMedical(null);
+      setTranslatingMedical(false);
+      setTranslationError(null);
+      return;
+    }
+
+    const cacheKey = `${activeReportId}:${audioLanguage}`;
+    const cached = translationCacheRef.current[cacheKey];
+    if (cached) {
+      translationReqIdRef.current++;
+      setTranslatedMedical(cached);
+      setTranslatingMedical(false);
+      setTranslationError(null);
+      return;
+    }
+
+    const myReq = ++translationReqIdRef.current;
+    setTranslatingMedical(true);
+    setTranslationError(null);
+
+    api
+      .translateMedicalReport(activeReportId, audioLanguage)
+      .then((payload) => {
+        if (translationReqIdRef.current !== myReq) return;
+        translationCacheRef.current[cacheKey] = payload;
+        setTranslatedMedical(payload);
+        setTranslatingMedical(false);
+      })
+      .catch((err: any) => {
+        if (translationReqIdRef.current !== myReq) return;
+        setTranslatingMedical(false);
+        setTranslationError(err?.message || 'Unable to translate written medical report.');
+      });
+  }, [activeReportId, activeReport, audioLanguage, translationRetryTick]);
 
   const loadReport = useCallback(
     async (reportId: string) => {
@@ -320,6 +390,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeReportId,
         activeReport,
         activeSummary,
+        translatedMedical,
+        translatingMedical,
+        translationError,
+        retryMedicalTranslation,
         sessionReports,
         userHistory,
         dashboardStats,
