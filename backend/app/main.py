@@ -1,6 +1,6 @@
 import os
 import re
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 from backend.app.config import Config
 from backend.app.database.db import init_db
@@ -26,6 +26,8 @@ def create_app() -> Flask:
         resources={
             r"/api/*": {
                 "origins": cors_origins,
+                "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+                "allow_headers": ["Content-Type", "Authorization"],
                 "expose_headers": ["Content-Disposition", "Content-Range", "Accept-Ranges"],
             }
         },
@@ -34,6 +36,18 @@ def create_app() -> Flask:
 
     app.register_blueprint(api_bp)
     app.register_blueprint(auth_bp)
+
+    @app.errorhandler(404)
+    def not_found(e):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": f"API endpoint not found: {request.path}"}), 404
+        return e
+
+    @app.errorhandler(405)
+    def method_not_allowed(e):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": f"HTTP method {request.method} is not allowed on {request.path}."}), 405
+        return e
 
     @app.errorhandler(413)
     def too_large(_e):

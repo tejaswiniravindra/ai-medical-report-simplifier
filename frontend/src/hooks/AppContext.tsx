@@ -29,6 +29,7 @@ interface AppContextType {
     username: string;
     email: string;
     password: string;
+    confirm_password?: string;
     preferred_language: string;
   }) => Promise<UserProfile>;
   updateUserProfile: (updates: { full_name?: string; username?: string }) => Promise<UserProfile>;
@@ -276,6 +277,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       username: string;
       email: string;
       password: string;
+      confirm_password?: string;
       preferred_language: string;
     }) => {
       const res = await api.register(payload);

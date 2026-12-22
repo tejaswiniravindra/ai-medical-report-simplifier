@@ -4,6 +4,7 @@ import uuid
 from typing import Optional, Dict, Any
 
 from flask import Blueprint, request, jsonify
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from backend.app.config import Config
@@ -58,6 +59,8 @@ def register():
         return jsonify({"error": "Please enter a valid email address."}), 400
     if len(password) < 6:
         return jsonify({"error": "Password must be at least 6 characters."}), 400
+    if "confirm_password" in data and password != (data.get("confirm_password") or ""):
+        return jsonify({"error": "Passwords do not match."}), 400
     if preferred_language not in Config.SUPPORTED_LANGUAGES:
         preferred_language = "en"
 
@@ -83,6 +86,9 @@ def register():
         db.refresh(user)
 
         return jsonify({"token": token, "user": _serialize_user(user)}), 201
+    except IntegrityError:
+        db.rollback()
+        return jsonify({"error": "An account with this username or email already exists."}), 409
     finally:
         db.close()
 

@@ -233,6 +233,9 @@ export function getAuthHeaders(): Record<string, string> {
 async function handleJson<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 405 && !data.error && !data.reason) {
+      throw new Error('Request failed (405): API endpoint rejected this request. Verify the backend service is deployed and routed for /api/*.');
+    }
     throw new Error(data.error || data.reason || `Request failed (${res.status})`);
   }
   return data as T;
@@ -283,7 +286,9 @@ export const api = {
           data = {};
         }
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-        else reject(new Error(data.error || `Upload failed (${xhr.status})`));
+        else if (xhr.status === 405 && !data.error) {
+          reject(new Error('Upload failed (405): /api/upload rejected POST. Verify the backend service is deployed and routed for /api/*.'));
+        } else reject(new Error(data.error || `Upload failed (${xhr.status})`));
       };
       xhr.onerror = () => reject(new Error('Network error while uploading file.'));
       xhr.send(fd);
@@ -411,6 +416,7 @@ export const api = {
     username: string;
     email: string;
     password: string;
+    confirm_password?: string;
     preferred_language: string;
   }) =>
     fetch(`${BASE}/auth/register`, {

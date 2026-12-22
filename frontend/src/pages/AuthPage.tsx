@@ -42,6 +42,7 @@ export const AuthPage: React.FC = () => {
           username: username.trim().toLowerCase(),
           email: email.trim().toLowerCase(),
           password,
+          confirm_password: confirmPassword,
           preferred_language: prefLang,
         });
       } else {
@@ -215,7 +216,7 @@ export const AuthPage: React.FC = () => {
 
         <div className="mt-5 pt-4 border-t border-white/10 flex items-center gap-2 text-[11px] text-slate-400">
           <ShieldCheck className="w-4 h-4 text-[#00E5B0] shrink-0" />
-          <span>Stored locally in encrypted SQLite password hashes on your machine.</span>
+          <span>Passwords are securely hashed and stored in the server database.</span>
         </div>
       </div>
     </div>
